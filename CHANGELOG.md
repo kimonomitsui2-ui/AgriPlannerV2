@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-13] - Google News now actually populates on Dockhold (filter fix)
+
+- **Diagnosis:** the Dockhold egress was never blocked. `$http.send` received HTTP 200 RSS for all six queries (28/10/9/2/1/0 parsed items), but every parsed item was discarded downstream, so `addedNews` stayed `0`. Two causes: (a) `isReliableSource()` — the government/registered-directory allowlist meant for *service providers* — was also applied to the **market** bucket, rejecting every mainstream outlet; (b) local queries sent `when:21d`, and Google returns zero results for `presyo ng baboy hog price Negros Occidental when:21d` (the same query without the window returns 8).
+- **Fix in `pb_hooks/lib/news.js`:** the reliable-source + relevance gate now applies only to the `service` bucket; market items are kept when the headline/summary matches a market keyword (`price`, `presyo`, `hog`, `pork`, `baboy`, `market`, …). Added per-query `days` (`0` = no `when:` for the local market/service queries, `60d` for local disease/industry, `21d` for national) and a `MAX_ITEM_AGE_DAYS = 120` guard that drops old articles Google returns when no window is used. One `[agri-news] news q=… parsed=… kept=…` log line remains per query for future diagnosis.
+- **Verified on sandbox `8091`:** first forced refresh fetched 6 queries with 0 errors and added **18** stories (market local kept 1, market national kept 25 then capped at 15, ASF 10, hog industry 9; service 0 because no result passed the agency + pig-term relevance gate). A second forced refresh 61 s later added **0** (dedupe working), and a normal call returned `cached: true`.
+- **Deployed to Dockhold and verified live:** `npx dockhold deploy` → app RUNNING; forced refresh returned `queriesFetched: 6, errors: 0, addedNews: 31`; live `news_items` went **1 → 32** with local Negros/Iloilo/Panay/Aklan ASF and price stories plus national pork-market stories. `addedPrices` remains 0 (headlines rarely contain an explicit peso-per-kg figure), and `market_prices` stays at 0. No app/APK change; backend bundle only. Session `ses_ebd1eb316ffeLuBsS7hE2wXUhr` - dockhold-news-filters.
+
 ## [2026-12-13] - Uniform sick card, GitHub update link, first public push
 
 - **Sick livestock card matched to the other status cards:** removed the 1.6 px orange border, the orange title, the bold orange subtitle, the orange icon filter, and the peach avatar circle. The sick card now uses the same borderless 14 px layout and the normal hog/piglet icon on the standard green 12 % avatar as active/sold/died; only the card tint `#FFF1E8` and the `Sick` chip (`#FFE6D5` background, `#D84315` text) stay orange. `test/livestock_sick_status_test.dart` now pins no border, no `ColorFiltered`, the standard avatar tint, and the orange chip.

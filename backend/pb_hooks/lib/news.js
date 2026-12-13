@@ -13,6 +13,11 @@
 // Skip live fetching when the location was refreshed within this window.
 var FRESH_MINUTES = 60;
 
+// Hard age limit for ingested stories. Google ignores `when:` on some local
+// queries and returns multi-year-old articles; without this guard those would
+// be stored as if they were current. National queries already use when:21d.
+var MAX_ITEM_AGE_DAYS = 120;
+
 // Hard floor between two *actual* network fetches for the same location, even
 // when the caller passes force=1. Stops a client from hammering Google News.
 var MIN_REFRESH_SECONDS = 60;
@@ -58,7 +63,9 @@ var PRICE_FLOOR = 170;
 // synchronous, so every request is serial; keeping this list small matters.
 var QUERIES = [
   // Market: local + Philippines-wide / national reliable internet results.
-  { q: "presyo ng baboy hog price", bucket: "market", scope: "local" },
+  // Google's `when:` operator returns 0 results for the local price query, so
+  // it runs without a date window and relies on MAX_ITEM_AGE_DAYS instead.
+  { q: "presyo ng baboy hog price", bucket: "market", scope: "local", days: 0 },
   { q: "pork hog price", bucket: "market", scope: "national" },
   // Services: registered vet / pig-technician + swine-service sources.
   // Prefer official agency + registered-directory sources; never fabricate
@@ -66,15 +73,17 @@ var QUERIES = [
   {
     q: "(site:thefilipinovet.com OR site:bai.gov.ph OR site:da.gov.ph OR site:bafs.da.gov.ph) pig veterinarian pig technician",
     bucket: "service",
-    scope: "local"
+    scope: "local",
+    days: 0
   },
   {
     q: "(site:thefilipinovet.com OR site:bai.gov.ph OR site:da.gov.ph OR site:bafs.da.gov.ph) pig veterinarian pig technician",
     bucket: "service",
     scope: "national"
   },
-  { q: "ASF hog fever", bucket: "disease", scope: "local" },
-  { q: "hog industry", bucket: "general", scope: "local" }
+  // 60d works for local disease/industry; 21d returned almost nothing.
+  { q: "ASF hog fever", bucket: "disease", scope: "local", days: 60 },
+  { q: "hog industry", bucket: "general", scope: "local", days: 60 }
 ];
 
 var DISEASE_KEYWORDS = [
@@ -188,8 +197,8 @@ function buildLocation(region, province, city) {
 }
 
 function newsUrl(query, days) {
-  var q = encodeURIComponent(query + " when:" + days + "d");
-  return "https://news.google.com/rss/search?q=" + q + "&hl=en-PH&gl=PH&ceid=PH:en";
+  var q = query + (days > 0 ? " when:" + days + "d" : "");
+  return "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-PH&gl=PH&ceid=PH:en";
 }
 
 function hostnameOf(value) {
@@ -246,6 +255,18 @@ function isRelevantServiceItem(item) {
   ];
   for (var i = 0; i < relevantTerms.length; i++) {
     if (text.indexOf(relevantTerms[i]) >= 0) return true;
+  }
+  return false;
+}
+
+// Market results are news stories, not service providers, so the government /
+// registered-directory allowlist above does not apply. Keep only headlines
+// that actually mention price/hog terms; this also drops unrelated keyword
+// hits Google sometimes returns for broad queries.
+function isMarketRelevant(item) {
+  var text = (" " + (item.title || "") + " " + (item.summary || "") + " ").toLowerCase();
+  for (var i = 0; i < MARKET_KEYWORDS.length; i++) {
+    if (text.indexOf(MARKET_KEYWORDS[i]) >= 0) return true;
   }
   return false;
 }
@@ -611,16 +632,18 @@ function refreshLocation(app, loc, force) {
   var addedPrices = 0;
   var queriesFetched = 0;
   var errors = 0;
+  var cutoff = new Date().getTime() - MAX_ITEM_AGE_DAYS * 24 * 60 * 60 * 1000;
 
   for (var i = 0; i < QUERIES.length; i++) {
     var def = QUERIES[i];
     var query = def.q;
     if (def.scope === "local") query += " " + broad;
     if (def.scope === "national") query += " Philippines";
+    var days = typeof def.days === "number" ? def.days : 21;
     var res = null;
     try {
       res = $http.send({
-        url: newsUrl(query, 21),
+        url: newsUrl(query, days),
         method: "GET",
         timeout: 10,
         headers: { "User-Agent": "Mozilla/5.0 (compatible; AgriPlanner/1.0)" }
@@ -637,16 +660,39 @@ function refreshLocation(app, loc, force) {
     }
     queriesFetched++;
 
-    var items = parseRss(toString(res.body));
-    if (def.bucket === "market" || def.bucket === "service") {
+    var bodyText = toString(res.body);
+    var items = parseRss(bodyText);
+    var parsedCount = items.length;
+    // Services stay gated on an identifiable agency/directory origin; market
+    // news only needs topical relevance (mainstream PH outlets are legitimate
+    // sources and were previously rejected by the service allowlist).
+    if (def.bucket === "service") {
       var reliableItems = [];
       for (var r = 0; r < items.length; r++) {
-        var reliable = isReliableSource(items[r]);
-        var relevant = def.bucket !== "service" || isRelevantServiceItem(items[r]);
-        if (reliable && relevant) reliableItems.push(items[r]);
+        if (isReliableSource(items[r]) && isRelevantServiceItem(items[r])) {
+          reliableItems.push(items[r]);
+        }
       }
       items = reliableItems;
+    } else if (def.bucket === "market") {
+      var marketItems = [];
+      for (var m = 0; m < items.length; m++) {
+        if (isMarketRelevant(items[m])) marketItems.push(items[m]);
+      }
+      items = marketItems;
     }
+    // Google ignores when: on some local queries; drop anything too old.
+    var freshItems = [];
+    for (var s = 0; s < items.length; s++) {
+      var pub = items[s].pubDate ? new Date(items[s].pubDate) : null;
+      if (pub && !isNaN(pub.getTime()) && pub.getTime() < cutoff) continue;
+      freshItems.push(items[s]);
+    }
+    items = freshItems;
+    log(
+      "news q='" + def.q + "' status=" + res.statusCode +
+      " parsed=" + parsedCount + " kept=" + items.length
+    );
     var cap = items.length < 15 ? items.length : 15;
     for (var j = 0; j < cap; j++) {
       var item = items[j];
