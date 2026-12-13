@@ -26,7 +26,7 @@ const _email = String.fromEnvironment(
   defaultValue: 'demo@agri.test',
 );
 const _password = String.fromEnvironment('LIVE_PASSWORD');
-const _skip = !_live || _password.isEmpty;
+final _skip = !_live || _password.isEmpty;
 // Admin probe credentials are also passed at run time:
 //   --dart-define=LIVE_ADMIN_EMAIL=... --dart-define=LIVE_ADMIN_PASSWORD=...
 const _adminEmail = String.fromEnvironment(
@@ -34,7 +34,7 @@ const _adminEmail = String.fromEnvironment(
   defaultValue: 'owner@agri.test',
 );
 const _adminPassword = String.fromEnvironment('LIVE_ADMIN_PASSWORD');
-const _skipAdmin = !_live || _adminPassword.isEmpty;
+final _skipAdmin = !_live || _adminPassword.isEmpty;
 
 void main() {
   final server = _server;
