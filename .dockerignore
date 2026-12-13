@@ -1,0 +1,19 @@
+# Keep the Docker build context small: the image needs only backend/ and the
+# deploy scripts. Source, tooling and local artifacts stay out.
+app/
+builds/
+probe/
+tools/
+.vscode/
+.git/
+.gitignore
+.dockhold/
+*.apk
+*.aab
+*.zip
+CREDENTIALS.md
+backend/pb_data/
+backend/pb_data_pre_*/
+backend/pb_backup_*/
+backend/pocketbase.exe
+backend/*.log

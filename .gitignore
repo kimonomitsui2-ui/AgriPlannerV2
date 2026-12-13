@@ -1,0 +1,45 @@
+# --- Secrets / credentials (never commit) ---
+CREDENTIALS.md
+*.env
+.env.*
+key.properties
+.dockhold/
+
+# --- PocketBase runtime data, backups, logs, binaries ---
+backend/pb_data/
+backend/pb_data_pre_*/
+backend/pb_backup_*/
+backend/*.log
+backend/pb.out.log
+backend/pb.err.log
+backend/pocketbase.exe
+backend/pocketbase
+
+# --- Build artifacts / packaged installers ---
+builds/
+*.apk
+*.aab
+*.zip
+*.jks
+*.keystore
+
+# --- Flutter / Dart generated output ---
+app/build/
+app/.dart_tool/
+app/.flutter-plugins-dependencies
+app/coverage/
+app/android/.gradle/
+app/android/.kotlin/
+app/android/local.properties
+app/ios/Pods/
+app/macos/Pods/
+app/linux/flutter/ephemeral/
+app/windows/flutter/ephemeral/
+app/macos/Flutter/ephemeral/
+
+# --- Editor / OS noise ---
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+*.log

@@ -1,0 +1,12 @@
+# Only the PocketBase backend and the deploy scripts are uploaded to Dockhold.
+# The Flutter app source, local build output, and packaged APKs are not needed
+# to run the server. .gitignore rules also apply and win only where this file
+# does not name a path.
+app/
+builds/
+probe/
+tools/
+.vscode/
+*.apk
+*.aab
+*.zip
